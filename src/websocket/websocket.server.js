@@ -7,7 +7,8 @@ import {
 } from "./websocket.registry.js";
 
 import {
-    subscribe
+    subscribe,
+    remove_ws_from_all_channels
 } from "./websocket.channels.js";
 
 let wss;
@@ -72,6 +73,7 @@ export const init_websocket = (server) => {
 
             ws.on("close", () => {
 
+                remove_ws_from_all_channels(ws);
                 remove_client(ws);
 
                 console.log(`WebSocket disconnected → user ${user.id}`);

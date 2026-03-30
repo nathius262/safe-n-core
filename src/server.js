@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 import app from "./app.js";
 import pkg from "./models/index.cjs";
 import { init_websocket } from "./websocket/websocket.server.js";
-
+import "./events/event.listeners.js";
 dotenv.config();
 
 const { sequelize } = pkg;

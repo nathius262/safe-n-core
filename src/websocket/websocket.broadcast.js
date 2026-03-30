@@ -1,6 +1,8 @@
-import { get_channel_clients } from "./websocket.channels.js";
+import { get_channel_clients, has_channel } from "./websocket.channels.js";
 
 const send = (channel, type, payload) => {
+
+    if (!has_channel(channel)) return;
 
     const message = JSON.stringify({
         type,

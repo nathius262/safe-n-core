@@ -1,11 +1,6 @@
 import pkg from "../../models/index.cjs";
 import { AppError } from "../../utils/app_error.js";
-import {
-    broadcast_location_update,
-    broadcast_incident_resolved,
-    broadcast_incident_created,
-    broadcast_incident_cancelled
-} from "../../websocket/websocket.broadcast.js";
+import { event_bus } from "../../events/event.bus.js";
 
 const { Incident, IncidentLocation, sequelize } = pkg;
 
@@ -52,7 +47,7 @@ export const trigger_sos_service = async (user, payload) => {
                 user_id: user.id,
                 status: "ACTIVE",
                 trigger_type,
-                started_at: recorded_at
+                triggered_at: recorded_at // ✅ FIXED
             },
             { transaction }
         );
@@ -71,19 +66,21 @@ export const trigger_sos_service = async (user, payload) => {
 
         await transaction.commit();
 
-        // 🔔 Broadcast incident created
-        broadcast_incident_created({
+        // 🔔 Emit incident created
+        event_bus.emit("INCIDENT_CREATED", {
             incident_id: incident.id,
             user_id: user.id,
             status: incident.status,
-            started_at: incident.started_at
+            triggered_at: incident.triggered_at // ✅ FIXED
         });
 
-        // 🔔 Broadcast initial location immediately
-        broadcast_location_update({
+        // 🔔 Emit initial location
+        event_bus.emit("LOCATION_UPDATED", {
             incident_id: incident.id,
+            user_id: user.id,
             latitude: location.latitude,
             longitude: location.longitude,
+            accuracy: location.accuracy || null,
             recorded_at
         });
 
@@ -116,7 +113,6 @@ export const resolve_incident_service = async (incident_id, user) => {
         throw new AppError("Incident is not active", 400, "INCIDENT_NOT_ACTIVE");
     }
 
-    // 🔒 Ownership / Role Check
     if (user.role === "USER" && incident.user_id !== user.id) {
         throw new AppError("Forbidden", 403, "FORBIDDEN");
     }
@@ -128,10 +124,10 @@ export const resolve_incident_service = async (incident_id, user) => {
         resolved_at
     });
 
-    broadcast_incident_resolved({
+    event_bus.emit("INCIDENT_RESOLVED", {
         incident_id: incident.id,
-        status: "RESOLVED",
         user_id: incident.user_id,
+        status: "RESOLVED",
         resolved_at
     });
 
@@ -168,7 +164,7 @@ export const cancel_incident_service = async (incident_id, user) => {
         resolved_at
     });
 
-    broadcast_incident_cancelled({
+    event_bus.emit("INCIDENT_CANCELLED", {
         incident_id: incident.id,
         user_id: incident.user_id,
         status: "CANCELLED",
@@ -211,9 +207,25 @@ export const add_incident_location_service = async (
         throw new AppError("Incident is not active", 400, "INCIDENT_NOT_ACTIVE");
     }
 
-    // USER can only update their own incident
     if (user.role === "USER" && incident.user_id !== user.id) {
         throw new AppError("Forbidden", 403, "FORBIDDEN");
+    }
+
+    // ✅ Deduplication / Throttling
+    const lastLocation = await IncidentLocation.findOne({
+        where: { incident_id },
+        order: [["recorded_at", "DESC"]]
+    });
+
+    if (lastLocation) {
+        const timeDiff = new Date(recorded_at) - new Date(lastLocation.recorded_at);
+
+        if (timeDiff < 3000) {
+            return {
+                incident_id,
+                location_skipped: true
+            };
+        }
     }
 
     await IncidentLocation.create({
@@ -224,10 +236,13 @@ export const add_incident_location_service = async (
         recorded_at
     });
 
-    broadcast_location_update({
+    // ✅ FIXED: use incident_id (not incident.id)
+    event_bus.emit("LOCATION_UPDATED", {
         incident_id,
+        user_id: user.id,
         latitude: location.latitude,
         longitude: location.longitude,
+        accuracy: location.accuracy || null,
         recorded_at
     });
 
