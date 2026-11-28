@@ -1,4 +1,4 @@
-# Safe-N Core (Version 1 – Emergency MVP)
+# Safe-N Core (Version 2.0.0 – Emergency MVP)
 
 ## 🚨 Overview
 
